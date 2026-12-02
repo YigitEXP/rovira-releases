@@ -1,64 +1,52 @@
 # Rovira — Çapraz Platform Teknik Rapor
 
 **Tarih:** 2026-12-02  
-**Depolar:**  
-- Android (`terra_atlas`): `https://github.com/YigitEXP/rovira-android`  
-- iOS (`rovira_ios`): `https://github.com/YigitEXP/rovira-ios`  
+**Kapsam:** Rovira Android ve Rovira iOS (iOS 17+)
 
 ---
 
-## 1. Mimari Özet
-Rovira, seyahat geçmişini cihaz içinde işleyen, **Sakin Teknoloji (Calm Technology)** ve **wabi-sabi mürekkep estetiği** ilkeleriyle geliştirilmiş çevrimdışı bir seyahat atlasıdır.
+## 1. Platform Karşılaştırması
 
-| Özellik | Android (`terra_atlas`) | iOS (`rovira_ios`) |
+| Katman | Android | iOS |
 | --- | --- | --- |
-| Dil / Çerçeve | Kotlin, Jetpack Compose | Swift 5.9, SwiftUI (iOS 17+) |
-| Kaynak Dosya Sayısı | 55 ana `.kt`, 5 test `.kt` | 22 `.swift` |
-| Yerel Veritabanı | Room (`RoviraDatabase`, `RoviraDao`) | SwiftData (`SwiftDataModels`) |
-| Harita Motoru | MapLibre (Data-driven `Ink Bleed`) | Apple MapKit (`MKGeoJSONDecoder`) |
-| EXIF Tarama | WorkManager (`PhotoExifScannerWorker`) | `Photos` (`PHAsset`) + `ImageIO` |
-| Çoklu Duyu | `SensorManager` + `SoundPool` | `CoreMotion` + `CoreHaptics` + `AVFoundation` |
+| Dil / Arayüz | Kotlin, Jetpack Compose | Swift 5.9, SwiftUI (iOS 17+) |
+| Kod Hacmi | 55 ana `.kt`, 5 test `.kt` | 22 `.swift` |
+| Kalıcılık | Room (`RoviraDatabase`, `RoviraDao`, `RoviraEntities`) | SwiftData (`CountryRecord`, `CityCatalogItem`, `CityVisit`, `LocalPhoto`, `CityWishlist`, `EarnedBadge`) |
+| Harita | MapLibre (`InkBleedDensity` veri odaklı stil) | Apple MapKit (`MKGeoJSONDecoder` ile `MKPolygon` & `MKMultiPolygon`) |
+| EXIF Tarama | WorkManager (`PhotoExifScannerWorker`) | `Photos` (`PHAsset`) + `ImageIO` (`CGImageSourceCopyPropertiesAtIndex`) |
+| Dinamik Renk | AndroidX `Palette` (`MemoryPaletteExtractor`) | `CoreImage` baskın renk çıkarımı (`JournalView`) |
+| Hareket & Ses | `SensorManager` (`GyroParallax`) + `SoundPool` (`SonicAffordancePlayer`) | `CoreMotion` (`GyroParallaxModifier`) + `CoreHaptics` + `AVFoundation` (`SonicAndHapticEngine`) |
+| Dışa Aktarım | `TravelPassportExporter` / `PostcardExporter` | `PostcardExporter` (`ImageRenderer` + `UIActivityViewController`) |
 
 ---
 
-## 2. Veri Katmanı ve Çapraz Platform JSON Köprüsü (`schemaVersion: 2`)
-Android ve iOS arasındaki yedekleme uyumluluğu `TravelBackupManager` üzerinden sağlanır:
-- **Ortak Kök Anahtarlar:** `schemaVersion` (`2`), `exportedAt` (ISO-8601 UTC), `exportedAtEpochMillis`, `userInkColor`, `visits`, `wishlist`, `photos`, `earnedBadges`.
-- **Ziyaret Nesnesi (`visits`):** `cityId`, `cityName`, `countryCode`, `visitedAtEpochMillis`, `visitedAt`, `xpEarned`, `source`, `note`, `tripTag`.
-- **Geriye Dönük Uyumluluk:** `schemaVersion: 1` anahtarları (`exportedAtEpochMs`, `visitedAtEpochMs`, `personalNote`, `travelTag`) opsiyonel fallback ile kayıpsız içe aktarılır.
-- **Hata Yönetimi:** Bozuk veya okunamayan JSON dosyalarında her iki platformda da uygulama çökmeden kullanıcıya durum mesajı gösterilir (Android: `BackupUiStatus.Failed`; iOS: `RoviraApp` profil yedekleme durum bildirimi).
+## 2. Çapraz Platform Domain Motorları
+Her iki platformda da aynı matematiksel kurallarla çalışan modüller:
+- **`TripClusterer`:** Ziyaret kayıtlarını zaman aralığı ve coğrafi mesafeye göre yolculuk kümelerine böler.
+- **`RoviraXpEngine`:** Şehir ziyaretleri ve rozet kazanımlarından toplam deneyim puanını hesaplar.
+- **`GeoHaversine`:** İki koordinat arasındaki küresel mesafeyi (km) hesaplar; harita dokunuşlarında 250 km yarıçaplı en yakın şehir eşleştirmesini yapar.
+- **`SensoryTimeMapper`:** EXIF saat ve enlem/ay bilgisini editoryal zaman dilimlerine (*Şafak Vakti*, *Gün Batımı*, *Gece Yarısı*) ve mevsimlere dönüştürür.
+- **`OnThisDayFinder`:** Geçmiş yıllardaki ±3 günlük pencerede eşleşen fotoğraf anılarını bulur ve tek satırlık anı yankısı olarak sunar.
+- **`CircadianRhythm`:** 23:00–06:00 saatleri arasında otomatik `Deep Ink` paletini etkinleştirir.
+- **`WanderlustPaceAnalyzer`:** Ziyaret tarihleri arasındaki tempoyu analiz eder.
 
 ---
 
-## 3. Paylaşılan Domain Motorları
-Her iki platformda da birebir matematiksel ve mantıksal pariteyle çalışan modüller:
-1. **`TripClusterer`:** Ziyaretleri zaman ve coğrafi yakınlığa göre yolculuk kümelerine ayırır.
-2. **`RoviraXpEngine`:** Şehir ziyaretleri ve kazanılan rozetler üzerinden deneyim puanı hesaplar.
-3. **`GeoHaversine`:** Harita dokunuşlarında 250 km yarıçapı içindeki en yakın şehri bulur.
-4. **`SensoryTimeMapper`:** Fotoğraf EXIF saat ve mevsim verisini duyusal zaman etiketlerine (*"Güz, Gün Batımı"* vb.) çevirir.
-5. **`OnThisDayFinder`:** Geçmiş yıllardaki ±3 günlük pencerede eşleşen fotoğraf anılarını bulur; ana haritada kilitleyici olmayan tek satırlık anı yankısı olarak gösterilir ve dokunulduğunda ilgili `LivingCityBottomSheet` sayfasını açar.
-6. **`CircadianRhythm`:** 23:00–06:00 saatleri arasında otomatik `Deep Ink` modunu etkinleştirir.
-7. **`WanderlustPaceAnalyzer`:** Kullanıcının seyahat ritmini analiz eder.
+## 3. Veri Köprüsü ve Hata Dayanıklılığı (`TravelBackupManager`)
+- **Şema Sürümü (`schemaVersion: 2`):** Android ve iOS aynı JSON anahtarlarını (`schemaVersion`, `exportedAt`, `exportedAtEpochMillis`, `userInkColor`, `visits`, `wishlist`, `photos`, `earnedBadges`) üretir.
+- **Geriye Dönük Uyumluluk:** `schemaVersion: 1` yedeklerindeki `exportedAtEpochMs`, `visitedAtEpochMs`, `personalNote` ve `travelTag` alanları opsiyonel fallback ile okunur.
+- **Bozuk Veri Koruması:** Geçersiz veya eksik JSON dosyaları içe aktarılırken uygulama çökmez; Android'de `BackupUiStatus.Failed`, iOS'ta ise kullanıcı dostu durum mesajı gösterilir.
 
 ---
 
-## 4. Görsel Kimlik, Sakin Teknoloji ve Erişilebilirlik
-- **Renk Kuralları:** Saf siyah (`#000000`) ve saf beyaz (`#FFFFFF`) kullanılmaz. Açık modda Sıcak Parşömen (`#F7F5F0`), koyu modda Mürekkep Taşı (`#1A1A19`), gece `Deep Ink` modunda `#141312` zemin uygulanır.
-- **Hokka Paleti (`UserInkColor`):** `SUNSET_TERRACOTTA`, `AEGEAN_BLUE`, `TAURUS_GREEN`, `STEPPE_YELLOW`, `LAVENDER_NIGHT` seçenekleri cihaz tercihlerinde saklanır ve `schemaVersion: 2` yedeklemesiyle taşınır.
-- **Hareket Hassasiyeti (`Reduce Motion`):**
-  - **Android:** `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` durumunda `GyroParallax`, mühür sıçraması ve mürekkep açılışı anında `snap` durumuna geçer.
-  - **iOS:** `@Environment(\.accessibilityReduceMotion)` aktifken `GyroParallaxModifier` CoreMotion güncellemelerini durdurur ve `PassportStampView` animasyonu sade opaklık geçişine indirgenir.
+## 4. Ücretsiz Apple ID / İmzasız Dağıtım (iOS)
+- **Entitlements Temizliği:** Ücretli Apple Developer hesabı gerektiren `iCloud/CloudKit`, `Push Notifications` (`aps-environment`) ve `Sign in with Apple` yetkileri projede yer almaz.
+- **Bulut Derleme:** `macos-latest` runner üzerinde `xcodegen generate` ve `xcodebuild ... CODE_SIGNING_ALLOWED=NO -quiet build` adımlarıyla `Rovira-iOS-Unsigned.ipa` üretilir; `v*` etiketi veya `workflow_dispatch` ile GitHub Releases'a yüklenir.
+- **Kurulum:** `.ipa` paketi Sideloadly, SideStore, AltStore veya TrollStore kullanılarak kişisel Apple ID ile cihazlara yüklenebilir.
 
 ---
 
-## 5. Ücretsiz / İmzasız Dağıtım ve Bulut Derleme (iOS)
-- **Entitlements Temizliği:** `rovira_ios` içinde ücretli Apple Developer hesabı gerektiren `iCloud/CloudKit`, `Push Notifications` (`aps-environment`) veya `Sign in with Apple` yetkileri bulunmaz.
-- **GitHub Actions (`.github/workflows/ios.yml`):** `macos-latest` runner üzerinde `xcodegen generate` ve `xcodebuild ... CODE_SIGNING_ALLOWED=NO -quiet build` adımlarıyla `Rovira-iOS-Unsigned.ipa` üretilir; `v*` etiketi veya `workflow_dispatch` ile `softprops/action-gh-release@v2` üzerinden GitHub Releases'a yüklenir.
-- **Sideload Kurulumu:** Üretilen `.ipa` paketi Sideloadly, SideStore, AltStore veya TrollStore ile cihaza kurulabilir.
-
----
-
-## 6. Doğrulama Özeti
-- **Android Derleme ve Birim Testleri:** `.\gradlew.bat testDebugUnitTest assembleDebug --no-daemon` komutu `EXIT_CODE: 0` ve `BUILD SUCCESSFUL` ile tamamlandı.
-- **iOS Statik Analiz:** 22 `.swift` dosyasında eksik framework importu ve parantez/süslü parantez dengesizliği bulunmadı (`MISSING_IMPORTS: []`, `BALANCE_ERRORS: []`). Tam Xcode derlemesi GitHub Actions `macos-latest` üzerinde gerçekleşir.
-- **Metin Kaynakları:** `values/strings.xml`, `values-tr/strings.xml`, `en.lproj/Localizable.strings` ve `tr.lproj/Localizable.strings` dosyalarında emoji ve yapay zeka klişesi taraması temiz sonuç verdi.
+## 5. Doğrulama Sonuçları
+- **Android:** `.\gradlew.bat testDebugUnitTest assembleDebug --no-daemon` komutu `EXIT_CODE: 0` ve `BUILD SUCCESSFUL` ile tamamlandı.
+- **iOS:** 22 `.swift` dosyasında eksik import ve parantez/süslü parantez hatası bulunmadı (`MISSING_IMPORTS: []`, `BALANCE_ERRORS: []`).
+- **Metin ve Renk Denetimi:** Tüm yerel metin dosyalarında sıfır emoji ve sıfır yapay zeka klişesi; tema dosyalarında sıfır `#000000` / `#FFFFFF` kullanımı doğrulandı.
